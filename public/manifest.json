@@ -1,0 +1,24 @@
+{
+  "short_name": "TaskMate AI",
+  "name": "TaskMate AI - Premium Productivity Workspace",
+  "description": "Premium glassmorphic productivity workspace with an automated chatbot assistant.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090816",
+  "theme_color": "#8b5cf6",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "type": "image/svg+xml",
+      "sizes": "any",
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon.svg",
+      "type": "image/svg+xml",
+      "sizes": "512x512",
+      "purpose": "maskable"
+    }
+  ]
+}
