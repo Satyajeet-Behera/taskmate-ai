@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
-import type { FirstDayOfWeek, TaskViewMode, TimeFormat, UserProfile } from '../../types';
+import type { CopilotPreferences, FirstDayOfWeek, SchedulingStyle, TaskViewMode, TimeFormat, UserProfile } from '../../types';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import {
   User,
@@ -143,10 +143,110 @@ const ProfilePreferencesForm: React.FC<{
   );
 };
 
+const CopilotPreferencesCard: React.FC<{
+  prefs: CopilotPreferences;
+  onSave: (updates: Partial<CopilotPreferences>) => Promise<void>;
+}> = ({ prefs, onSave }) => {
+  const [studyMin, setStudyMin] = useState(prefs.preferredStudyDuration);
+  const [breakMin, setBreakMin] = useState(prefs.preferredBreakDuration);
+  const [style, setStyle] = useState<SchedulingStyle>(prefs.preferredSchedulingStyle);
+  const [notes, setNotes] = useState(prefs.studyPreferencesNotes);
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await onSave({
+        preferredStudyDuration: Math.min(240, Math.max(15, Number(studyMin) || 50)),
+        preferredBreakDuration: Math.min(60, Math.max(5, Number(breakMin) || 10)),
+        preferredSchedulingStyle: style,
+        studyPreferencesNotes: notes.trim(),
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSave} className="glass-card rounded-3xl p-6 space-y-4">
+      <h3 className="text-sm font-bold text-neutral-800 dark:text-neutral-100 flex items-center gap-2">
+        <Sliders className="h-4 w-4 text-brand-500" /> Study &amp; Copilot Scheduling Preferences
+      </h3>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="space-y-1">
+          <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400">
+            Session Duration (min)
+          </label>
+          <input
+            type="number"
+            min={15}
+            max={240}
+            value={studyMin}
+            onChange={(e) => setStudyMin(Number(e.target.value))}
+            className="w-full glass-input text-sm"
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400">
+            Break Duration (min)
+          </label>
+          <input
+            type="number"
+            min={5}
+            max={60}
+            value={breakMin}
+            onChange={(e) => setBreakMin(Number(e.target.value))}
+            className="w-full glass-input text-sm"
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400">
+            Scheduling Style
+          </label>
+          <select
+            value={style}
+            onChange={(e) => setStyle(e.target.value as SchedulingStyle)}
+            className="w-full glass-input text-sm"
+          >
+            <option value="focused">Focused (Long Blocks)</option>
+            <option value="balanced">Balanced</option>
+            <option value="flexible">Flexible</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="space-y-1">
+        <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400">
+          Personal Study Notes (Timezone: {prefs.timezone})
+        </label>
+        <input
+          type="text"
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          placeholder="e.g. Prefer difficult subjects in the morning and coding in the evening"
+          className="w-full glass-input text-sm"
+        />
+      </div>
+
+      <button
+        type="submit"
+        disabled={saving}
+        className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer"
+      >
+        {saving ? 'Saving...' : 'Save Study Preferences'}
+      </button>
+    </form>
+  );
+};
+
 export const SettingsView: React.FC = () => {
   const {
     profile,
     updateProfile,
+    copilotPreferences,
+    updateCopilotPreferences,
     theme,
     setTheme,
     clearChat,
@@ -179,6 +279,12 @@ export const SettingsView: React.FC = () => {
         key={`${profile.name}-${profile.dailyTarget}-${profile.firstDayOfWeek}-${profile.timeFormat}-${profile.defaultTaskView}`}
         profile={profile}
         onSave={updateProfile}
+      />
+
+      <CopilotPreferencesCard
+        key={`${copilotPreferences.preferredStudyDuration}-${copilotPreferences.preferredBreakDuration}-${copilotPreferences.preferredSchedulingStyle}-${copilotPreferences.studyPreferencesNotes}`}
+        prefs={copilotPreferences}
+        onSave={updateCopilotPreferences}
       />
 
       {/* Appearance & Account */}

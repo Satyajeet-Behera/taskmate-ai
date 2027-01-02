@@ -3,15 +3,19 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import confetti from 'canvas-confetti';
 import type {
   Achievement,
+  CopilotPreferences,
+  CopilotReport,
   DashboardStats,
   Goal,
   GoalInput,
   Message,
   Project,
   ProjectInput,
+  ScheduleBlock,
   TabType,
   Task,
   TaskInput,
+  TaskSession,
   TaskStatus,
   ThemeMode,
   UserProfile,
@@ -20,6 +24,9 @@ import { taskService } from '../services/taskService';
 import { projectService } from '../services/projectService';
 import { goalService } from '../services/goalService';
 import { DEFAULT_PROFILE, profileService } from '../services/profileService';
+import { scheduleService } from '../services/scheduleService';
+import { copilotService } from '../services/copilotService';
+import { DEFAULT_COPILOT_PREFERENCES } from '../utils/planningEngine';
 import { calculateDashboardStats } from '../utils/taskUtils';
 import { useAuth } from './AuthContext';
 import { ToastContainer, type ToastMessage } from '../components/ui/Toast';
@@ -33,6 +40,10 @@ interface AppContextProps {
   tasks: Task[];
   projects: Project[];
   goals: Goal[];
+  scheduleBlocks: ScheduleBlock[];
+  taskSessions: TaskSession[];
+  copilotPreferences: CopilotPreferences;
+  copilotReports: CopilotReport[];
   messages: Message[];
   theme: ThemeMode;
   activeTab: TabType;
@@ -70,6 +81,14 @@ interface AppContextProps {
   deleteGoal: (id: string) => Promise<void>;
   // Profile & Chat actions
   updateProfile: (updates: Partial<UserProfile>) => Promise<void>;
+  // Schedule & Copilot actions
+  addScheduleBlocks: (
+    blocks: Array<{ taskId?: string | null; title: string; startAt: string; endAt: string; source?: 'copilot' | 'manual' }>
+  ) => Promise<ScheduleBlock[]>;
+  updateScheduleBlock: (id: string, updates: Partial<ScheduleBlock>) => Promise<void>;
+  deleteScheduleBlock: (id: string) => Promise<void>;
+  updateCopilotPreferences: (updates: Partial<CopilotPreferences>) => Promise<void>;
+  saveCopilotReport: (report: CopilotReport) => Promise<CopilotReport>;
   addChatMessage: (sender: 'user' | 'bot', text: string, type?: Message['type'], options?: string[]) => void;
   clearChat: () => void;
   resetAllData: () => void;
@@ -102,6 +121,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [tasks, setTasks] = useState<Task[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
+  const [scheduleBlocks, setScheduleBlocks] = useState<ScheduleBlock[]>([]);
+  const [taskSessions, setTaskSessions] = useState<TaskSession[]>([]);
+  const [copilotPreferences, setCopilotPreferences] = useState<CopilotPreferences>(DEFAULT_COPILOT_PREFERENCES);
+  const [copilotReports, setCopilotReports] = useState<CopilotReport[]>([]);
   const [loadingData, setLoadingData] = useState<boolean>(true);
   const [dataError, setDataError] = useState<string | null>(null);
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
@@ -168,16 +191,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setLoadingData(true);
     setDataError(null);
     try {
-      const [loadedTasks, loadedProjects, loadedGoals, loadedProfile] = await Promise.all([
+      const [loadedTasks, loadedProjects, loadedGoals, loadedProfile, loadedBlocks, loadedSessions, loadedPrefs, loadedReports] = await Promise.all([
         taskService.list(uid),
         projectService.list(uid),
         goalService.list(uid),
         profileService.get(uid, email),
+        scheduleService.listBlocks(uid),
+        scheduleService.listSessions(uid),
+        copilotService.getPreferences(uid),
+        copilotService.listReports(uid),
       ]);
       setTasks(loadedTasks);
       setProjects(loadedProjects);
       setGoals(loadedGoals);
       setProfileState(loadedProfile.profile);
+      setScheduleBlocks(loadedBlocks);
+      setTaskSessions(loadedSessions);
+      setCopilotPreferences(loadedPrefs);
+      setCopilotReports(loadedReports);
       if (loadedProfile.theme) {
         setThemeState(loadedProfile.theme);
       }
@@ -200,13 +231,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       projectService.list(uid),
       goalService.list(uid),
       profileService.get(uid, email),
+      scheduleService.listBlocks(uid),
+      scheduleService.listSessions(uid),
+      copilotService.getPreferences(uid),
+      copilotService.listReports(uid),
     ])
-      .then(([loadedTasks, loadedProjects, loadedGoals, loadedProfile]) => {
+      .then(([loadedTasks, loadedProjects, loadedGoals, loadedProfile, loadedBlocks, loadedSessions, loadedPrefs, loadedReports]) => {
         if (cancelled) return;
         setTasks(loadedTasks);
         setProjects(loadedProjects);
         setGoals(loadedGoals);
         setProfileState(loadedProfile.profile);
+        setScheduleBlocks(loadedBlocks);
+        setTaskSessions(loadedSessions);
+        setCopilotPreferences(loadedPrefs);
+        setCopilotReports(loadedReports);
         if (loadedProfile.theme) {
           setThemeState(loadedProfile.theme);
         }
@@ -368,19 +407,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const changeTaskStatus = useCallback(
     async (id: string, status: TaskStatus) => {
       const now = new Date().toISOString();
+      const target = tasks.find(t => t.id === id);
       const updates: Partial<Task> = { status };
       if (status === 'in_progress') {
         updates.startedTime = now;
         updates.completedTime = undefined;
+        scheduleService.recordSessionStart(id, userId).catch(() => {});
       } else if (status === 'completed') {
         updates.completedTime = now;
+        const durationMin = target?.startedTime
+          ? Math.max(1, Math.round((Date.now() - new Date(target.startedTime).getTime()) / 60000))
+          : null;
+        scheduleService.recordSessionEnd(id, durationMin, userId).catch(() => {});
         confetti({ particleCount: 70, spread: 60, origin: { y: 0.65 } });
       } else {
         updates.completedTime = undefined;
       }
       await updateTask(id, updates);
     },
-    [updateTask]
+    [tasks, userId, updateTask]
   );
 
   const startTask = useCallback(
@@ -570,6 +615,61 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     notify('success', 'Chat history cleared.');
   }, [profile.name, notify]);
 
+  const addScheduleBlocks = useCallback(
+    async (
+      blocks: Array<{ taskId?: string | null; title: string; startAt: string; endAt: string; source?: 'copilot' | 'manual' }>
+    ) => {
+      const created = await scheduleService.createBlocks(blocks, userId);
+      setScheduleBlocks(prev => [...prev, ...created].sort((a, b) => a.startAt.localeCompare(b.startAt)));
+      notify('success', `Scheduled ${created.length} study ${created.length === 1 ? 'session' : 'sessions'}.`);
+      return created;
+    },
+    [userId, notify]
+  );
+
+  const updateScheduleBlock = useCallback(
+    async (id: string, updates: Partial<ScheduleBlock>) => {
+      const saved = await scheduleService.updateBlock(id, updates, userId);
+      setScheduleBlocks(prev =>
+        prev.map(b => (b.id === id ? saved : b)).sort((a, b) => a.startAt.localeCompare(b.startAt))
+      );
+      notify('success', 'Schedule updated.');
+    },
+    [userId, notify]
+  );
+
+  const deleteScheduleBlock = useCallback(
+    async (id: string) => {
+      await scheduleService.deleteBlock(id, userId);
+      setScheduleBlocks(prev => prev.filter(b => b.id !== id));
+      notify('success', 'Schedule block removed.');
+    },
+    [userId, notify]
+  );
+
+  const updateCopilotPreferences = useCallback(
+    async (updates: Partial<CopilotPreferences>) => {
+      const next = { ...copilotPreferences, ...updates };
+      setCopilotPreferences(next);
+      try {
+        await copilotService.savePreferences(next, userId);
+        notify('success', 'Study preferences saved.');
+      } catch (err) {
+        notify('error', err instanceof Error ? err.message : 'Failed to save preferences.');
+      }
+    },
+    [copilotPreferences, userId, notify]
+  );
+
+  const saveCopilotReport = useCallback(
+    async (report: CopilotReport) => {
+      const saved = await copilotService.saveReport(report, userId);
+      setCopilotReports(prev => [saved, ...prev]);
+      return saved;
+    },
+    [userId]
+  );
+
   const resetAllData = useCallback(() => {
     setTasks([]);
     setProjects([]);
@@ -600,6 +700,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         tasks,
         projects,
         goals,
+        scheduleBlocks,
+        taskSessions,
+        copilotPreferences,
+        copilotReports,
         messages,
         theme,
         activeTab,
@@ -633,6 +737,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateGoal,
         deleteGoal,
         updateProfile,
+        addScheduleBlocks,
+        updateScheduleBlock,
+        deleteScheduleBlock,
+        updateCopilotPreferences,
+        saveCopilotReport,
         addChatMessage,
         clearChat,
         resetAllData,
