@@ -37,11 +37,14 @@ export const DashboardView: React.FC = () => {
   const {
     tasks,
     goals,
+    scheduleBlocks,
     stats,
     profile,
     loadingData,
     completeTask,
     startTask,
+    updateScheduleBlock,
+    deleteScheduleBlock,
     setActiveTab,
     setSelectedGoalId,
   } = useApp();
@@ -496,6 +499,60 @@ export const DashboardView: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Upcoming Scheduled Study Sessions */}
+      {scheduleBlocks.filter(b => b.status === 'planned' || b.status === 'in_progress').length > 0 && (
+        <div className="glass-card rounded-3xl p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-neutral-900 dark:text-neutral-50">
+                Scheduled Study Sessions
+              </h3>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                Planned work blocks created with Copilot
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {scheduleBlocks
+              .filter(b => b.status === 'planned' || b.status === 'in_progress')
+              .slice(0, 6)
+              .map(block => (
+                <div
+                  key={block.id}
+                  className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/60 dark:bg-dark-900/40 border border-neutral-200/50 dark:border-white/5"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-neutral-800 dark:text-neutral-100 truncate">
+                      {block.title}
+                    </p>
+                    <p className="text-[11px] text-neutral-500">
+                      {new Date(block.startAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      {' – '}
+                      {new Date(block.endAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => updateScheduleBlock(block.id, { status: 'completed' })}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[11px] font-bold cursor-pointer"
+                    >
+                      Done
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteScheduleBlock(block.id)}
+                      className="px-2 py-1 rounded-lg text-neutral-400 hover:text-red-500 text-[11px] font-bold cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
 
       {/* Quick Action Modals */}
       <TaskModal isOpen={taskModalOpen} onClose={() => setTaskModalOpen(false)} />
